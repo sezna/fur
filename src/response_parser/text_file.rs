@@ -9,15 +9,19 @@ impl GopherResponse for TextFile {
         let mut lines: Vec<&str> = input.lines().collect();
         // Servers end a text response with a lone "." line, but not all of
         // them do, so only a final one is treated as the terminator.
-        if lines.last() == Some(&".") {
+        let terminated = lines.last() == Some(&".");
+        if terminated {
             lines.pop();
         }
         TextFile {
             lines: lines
                 .into_iter()
-                // A real line starting with "." is sent with the dot doubled.
+                // A real line starting with "." is sent with the dot doubled,
+                // but many servers send files as they are. Take the
+                // terminator as the sign that the server follows the
+                // protocol's framing, and leave other files untouched.
                 .map(|line| {
-                    if line.starts_with("..") {
+                    if terminated && line.starts_with("..") {
                         &line[1..]
                     } else {
                         line
@@ -53,6 +57,12 @@ mod tests {
     fn undoubles_leading_dots() {
         let file = TextFile::parse("..hidden\r\n.\r\n");
         assert_eq!(file.render(), ".hidden");
+    }
+
+    #[test]
+    fn leaves_leading_dots_alone_without_a_terminator() {
+        let file = TextFile::parse("...and then\r\n..\r\nplain\r\n");
+        assert_eq!(file.render(), "...and then\n..\nplain");
     }
 
     #[test]

@@ -4,7 +4,7 @@ mod session;
 use error::FurError;
 use response_parser::ItemType;
 use session::{Location, Outcome, Session};
-use std::io::Write;
+use std::io::{BufRead, Write};
 
 const DEFAULT_URL: &str = "gopher://gopher.quux.org";
 const USAGE: &str = "\
@@ -25,13 +25,27 @@ async fn main() {
         println!("{}", USAGE);
         return;
     }
-    let location = match Location::parse(arg.as_deref().unwrap_or(DEFAULT_URL)) {
+    let mut location = match Location::parse(arg.as_deref().unwrap_or(DEFAULT_URL)) {
         Ok(location) => location,
         Err(e) => {
             eprintln!("fur: {}", e);
             std::process::exit(2);
         }
     };
+    if let Some(url) = location.external_url() {
+        println!("This is a link outside gopher: {}", url);
+        return;
+    }
+    // A search address without a query needs one before it can be fetched.
+    if location.item_type == ItemType::Search && !location.selector.contains('\t') {
+        match prompt("Search for > ") {
+            Some(query) if !query.is_empty() => {
+                location.selector.push('\t');
+                location.selector.push_str(&query);
+            }
+            _ => return,
+        }
+    }
     println!("Connecting to {}:{}", location.hostname, location.port);
     let mut session = match Session::new(location).await {
         Ok(session) => session,
@@ -95,9 +109,11 @@ async fn select(session: &mut Session, selection: usize) -> Result<bool, FurErro
 fn prompt(text: &str) -> Option<String> {
     print!("{}", text);
     std::io::stdout().flush().ok()?;
-    let mut buffer = String::new();
-    match std::io::stdin().read_line(&mut buffer) {
+    // Read bytes rather than a String so input that is not valid UTF-8 is an
+    // invalid entry, not an error that ends the session.
+    let mut buffer = Vec::new();
+    match std::io::stdin().lock().read_until(b'\n', &mut buffer) {
         Ok(0) | Err(_) => None,
-        Ok(_) => Some(buffer.trim().to_string()),
+        Ok(_) => Some(String::from_utf8_lossy(&buffer).trim().to_string()),
     }
 }

@@ -9,7 +9,7 @@ pub use text_file::TextFile;
 
 /// Drop control characters from server-supplied text so a page cannot send
 /// escape sequences to the terminal.
-fn sanitize(text: &str) -> String {
+pub fn sanitize(text: &str) -> String {
     text.chars()
         .filter(|c| *c == '\t' || !c.is_control())
         .collect()
